@@ -10,6 +10,7 @@ import { InstagramIcon, FacebookIcon } from '@/components/ui/SocialIcons'
 import { useAdminAccess } from '../access-context'
 import AboutTab from './AboutTab'
 import MarkdownEditor from '../components/MarkdownEditor'
+import { uploadProductImage } from '@/lib/images'
 
 function VisibilityBadge({ isVisible, onToggle, disabled }) {
   return (
@@ -36,6 +37,7 @@ function ImageField({
   value,
   onChange,
   disabled = false,
+  onUploadStateChange,
 }) {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
@@ -45,24 +47,16 @@ function ImageField({
     const file = e.target.files?.[0]
     if (!file) return
     setUploading(true)
+    onUploadStateChange(1)
     setUploadError('')
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('folder', 'jamaes-craftopia/storefront')
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      })
-      const data = await res.json()
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Failed to upload photo')
-      }
-      onChange(data.url)
+      const { url } = await uploadProductImage(file, 'storefront')
+      onChange(url)
     } catch (err) {
       setUploadError(err.message || 'Upload failed')
     } finally {
       setUploading(false)
+      onUploadStateChange(-1)
       if (fileInputRef.current) fileInputRef.current.value = ''
     }
   }
@@ -243,8 +237,11 @@ export default function AdminSettings() {
   })
 
   const [siteLoading, setSiteLoading] = useState(true)
+  const [siteLoaded, setSiteLoaded] = useState(false)
+  const [paymentLoaded, setPaymentLoaded] = useState(false)
   const [paymentLoading, setPaymentLoading] = useState(true)
   const [siteSaving, setSiteSaving] = useState(false)
+  const [siteUploadsInProgress, setSiteUploadsInProgress] = useState(0)
   const [paymentSaving, setPaymentSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -255,7 +252,9 @@ export default function AdminSettings() {
     fetch('/api/admin/site', { cache: 'no-store' })
       .then(async (res) => {
         const json = await res.json()
-        if (active && json.success && json.data) {
+        if (!res.ok || !json.success || !json.data) throw new Error(json.error || 'Failed to load site settings. Reload before saving.')
+        if (active) {
+          setSiteLoaded(true)
           const storedContent = json.data.siteContent || {}
           setSiteForm((prev) => ({
             ...prev,
@@ -277,7 +276,7 @@ export default function AdminSettings() {
           }))
         }
       })
-      .catch(() => {})
+      .catch((err) => { if (active) setError(err.message || 'Failed to load site settings. Reload before saving.') })
       .finally(() => {
         if (active) setSiteLoading(false)
       })
@@ -290,7 +289,9 @@ export default function AdminSettings() {
     fetch('/api/admin/settings', { cache: 'no-store' })
       .then(async (response) => {
         const result = await response.json()
-        if (active && response.ok && result.success && result.data) {
+        if (!response.ok || !result.success || !result.data) throw new Error(result.error || 'Failed to load payment settings. Reload before saving.')
+        if (active) {
+          setPaymentLoaded(true)
           setPaymentForm({
             merchantVpa: result.data.merchantVpa || '',
             merchantName: result.data.merchantName || "Jamae's Craftopia",
@@ -298,7 +299,7 @@ export default function AdminSettings() {
           })
         }
       })
-      .catch(() => {})
+      .catch((err) => { if (active) setError(err.message || 'Failed to load payment settings. Reload before saving.') })
       .finally(() => {
         if (active) setPaymentLoading(false)
       })
@@ -307,6 +308,7 @@ export default function AdminSettings() {
 
   async function saveSite(e) {
     if (e) e.preventDefault()
+    if (!siteLoaded || siteUploadsInProgress > 0) return
     setError('')
     setNotice('')
     setSiteSaving(true)
@@ -331,6 +333,7 @@ export default function AdminSettings() {
 
   async function savePayment(e) {
     e.preventDefault()
+    if (!paymentLoaded) return
     setError('')
     setNotice('')
     setPaymentSaving(true)
@@ -686,7 +689,7 @@ export default function AdminSettings() {
                   <div className="pt-2">
                     <button
                       type="submit"
-                      disabled={siteSaving}
+                      disabled={siteSaving || !siteLoaded || siteUploadsInProgress > 0}
                       className="rounded-lg bg-plum px-6 py-3 font-semibold text-on-primary shadow-none transition hover:bg-overlay-ink disabled:opacity-60"
                     >
                       {siteSaving ? 'Saving changes…' : 'Save store & contact details'}
@@ -817,32 +820,35 @@ export default function AdminSettings() {
                       label="Top Wide Card (Main Hero Showcase)"
                       description="Wide banner photo at the top of the hero collage (16:9 ratio). Default: Teddy bear illustration."
                       value={siteForm.images?.hero?.top}
-                      disabled={!canManage}
-                      onChange={(url) => setSiteForm({
-                        ...siteForm,
-                        images: { ...siteForm.images, hero: { ...siteForm.images.hero, top: url } }
-                      })}
+                      disabled={!canManage || siteSaving}
+                      onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                      onChange={(url) => setSiteForm((current) => ({
+                        ...current,
+                        images: { ...current.images, hero: { ...current.images.hero, top: url } }
+                      }))}
                     />
                   </div>
                   <ImageField
                     label="Bottom-Left Card"
                     description="Square photo at bottom-left of hero collage. Default: Bouquet illustration."
                     value={siteForm.images?.hero?.bottomLeft}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, hero: { ...siteForm.images.hero, bottomLeft: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, hero: { ...current.images.hero, bottomLeft: url } }
+                    }))}
                   />
                   <ImageField
                     label="Bottom-Right Card"
                     description="Square photo at bottom-right of hero collage. Default: Flower illustration."
                     value={siteForm.images?.hero?.bottomRight}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, hero: { ...siteForm.images.hero, bottomRight: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, hero: { ...current.images.hero, bottomRight: url } }
+                    }))}
                   />
                 </div>
               </section>
@@ -863,31 +869,34 @@ export default function AdminSettings() {
                     label="Left Tall Card"
                     description="Vertical 3:4 photo. Default: Yarn skein."
                     value={siteForm.images?.brandStory?.left}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, brandStory: { ...siteForm.images.brandStory, left: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, brandStory: { ...current.images.brandStory, left: url } }
+                    }))}
                   />
                   <ImageField
                     label="Top-Right Card"
                     description="Square photo. Default: Heart."
                     value={siteForm.images?.brandStory?.topRight}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, brandStory: { ...siteForm.images.brandStory, topRight: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, brandStory: { ...current.images.brandStory, topRight: url } }
+                    }))}
                   />
                   <ImageField
                     label="Bottom-Right Card"
                     description="Horizontal 4:3 photo. Default: Teddy."
                     value={siteForm.images?.brandStory?.bottomRight}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, brandStory: { ...siteForm.images.brandStory, bottomRight: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, brandStory: { ...current.images.brandStory, bottomRight: url } }
+                    }))}
                   />
                 </div>
               </section>
@@ -908,11 +917,12 @@ export default function AdminSettings() {
                     label="Clothing Banner Card Image"
                     description="Square photo displayed next to 'Crochet clothes, made especially for you'. Default: Soft yarn art."
                     value={siteForm.images?.customOrderCta?.banner}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, customOrderCta: { ...siteForm.images.customOrderCta, banner: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, customOrderCta: { ...current.images.customOrderCta, banner: url } }
+                    }))}
                   />
                 </div>
               </section>
@@ -935,14 +945,16 @@ export default function AdminSettings() {
                       label={`Gallery Photo #${idx + 1}${item.tall ? ' (Tall)' : ''}`}
                       description={`Slot ${idx + 1} — default visual: ${item.visual || 'yarn'}`}
                       value={item.image}
-                      disabled={!canManage}
+                      disabled={!canManage || siteSaving}
+                      onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
                       onChange={(url) => {
-                        const next = [...(siteForm.images?.craftTable || [])]
-                        next[idx] = { ...next[idx], image: url }
-                        setSiteForm({
-                          ...siteForm,
-                          images: { ...siteForm.images, craftTable: next }
-                        })
+                        setSiteForm((current) => ({
+                          ...current,
+                          images: {
+                            ...current.images,
+                            craftTable: current.images.craftTable.map((photo, index) => index === idx ? { ...photo, image: url } : photo),
+                          },
+                        }))
                       }}
                     />
                   ))}
@@ -965,31 +977,34 @@ export default function AdminSettings() {
                     label="Card 1 (Teddy slot)"
                     description="Default: Teddy bear illustration."
                     value={siteForm.images?.customOrdersPage?.card1}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, customOrdersPage: { ...siteForm.images.customOrdersPage, card1: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, customOrdersPage: { ...current.images.customOrdersPage, card1: url } }
+                    }))}
                   />
                   <ImageField
                     label="Card 2 (Bouquet slot)"
                     description="Default: Floral bouquet illustration."
                     value={siteForm.images?.customOrdersPage?.card2}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, customOrdersPage: { ...siteForm.images.customOrdersPage, card2: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, customOrdersPage: { ...current.images.customOrdersPage, card2: url } }
+                    }))}
                   />
                   <ImageField
                     label="Card 3 (Gift slot)"
                     description="Default: Wrapped gift illustration."
                     value={siteForm.images?.customOrdersPage?.card3}
-                    disabled={!canManage}
-                    onChange={(url) => setSiteForm({
-                      ...siteForm,
-                      images: { ...siteForm.images, customOrdersPage: { ...siteForm.images.customOrdersPage, card3: url } }
-                    })}
+                    disabled={!canManage || siteSaving}
+                    onUploadStateChange={(delta) => setSiteUploadsInProgress((count) => count + delta)}
+                    onChange={(url) => setSiteForm((current) => ({
+                      ...current,
+                      images: { ...current.images, customOrdersPage: { ...current.images.customOrdersPage, card3: url } }
+                    }))}
                   />
                 </div>
               </section>
@@ -998,10 +1013,10 @@ export default function AdminSettings() {
                 <div className="pt-2 sticky bottom-4 z-20">
                   <button
                     type="submit"
-                    disabled={siteSaving}
+                    disabled={siteSaving || !siteLoaded || siteUploadsInProgress > 0}
                     className="rounded-lg bg-plum px-8 py-3.5 font-semibold text-on-primary shadow-sm transition hover:bg-overlay-ink disabled:opacity-60 text-sm"
                   >
-                    {siteSaving ? 'Saving images…' : 'Save all storefront images'}
+                    {siteSaving ? 'Saving images…' : siteUploadsInProgress > 0 ? 'Wait for uploads to finish…' : 'Save all storefront images'}
                   </button>
                 </div>
               )}
@@ -1065,7 +1080,7 @@ export default function AdminSettings() {
                 <div className="pt-2">
                   <button
                     type="submit"
-                    disabled={paymentSaving}
+                    disabled={paymentSaving || !paymentLoaded}
                     className="rounded-lg bg-plum px-6 py-3 font-semibold text-on-primary shadow-none transition hover:bg-overlay-ink disabled:opacity-60"
                   >
                     {paymentSaving ? 'Saving…' : 'Save payment settings'}

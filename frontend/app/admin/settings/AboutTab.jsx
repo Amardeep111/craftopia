@@ -15,6 +15,7 @@ import { useAdminAccess } from '../access-context'
 import CraftIllustration from '@/components/ui/CraftIllustration'
 import MarkdownEditor from '../components/MarkdownEditor'
 import defaultAboutContent from '@/data/about-content.json'
+import { uploadProductImage } from '@/lib/images'
 
 const VISUAL_OPTIONS = [
   { value: 'yarn', label: 'Yarn Ball' },
@@ -57,18 +58,9 @@ export default function AboutTab() {
     setError('')
     setNotice('')
     try {
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('folder', 'jamaes-craftopia/storefront')
-      formData.append('productId', 'about-page')
-      const res = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      })
-      const result = await res.json()
-      if (!res.ok || !result.success) throw new Error(result.error || 'Upload failed.')
-      onUploaded(result.url)
-      setNotice('Image uploaded successfully.')
+      const { url } = await uploadProductImage(file, 'about-page')
+      onUploaded(url)
+      setNotice('Image uploaded. Save the About page to apply it.')
       setTimeout(() => setNotice(''), 3000)
     } catch (err) {
       setError(err.message || 'Image upload failed. You can paste a direct URL instead.')
@@ -79,7 +71,7 @@ export default function AboutTab() {
 
   async function handleSubmit(e) {
     e.preventDefault()
-    if (!canManage) return
+    if (!canManage || uploadingField) return
     setError('')
     setNotice('')
     setSaving(true)
@@ -303,12 +295,13 @@ export default function AboutTab() {
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
+                        disabled={Boolean(uploadingField) || saving}
                         className="sr-only"
                         onChange={(e) => {
                           if (e.target.files?.[0]) {
                             setUploadingField('story')
                             handleImageUpload(e.target.files[0], (url) => {
-                              setForm({ ...form, story: { ...form.story, image: url } })
+                              setForm((current) => ({ ...current, story: { ...current.story, image: url } }))
                             })
                             e.target.value = ''
                           }
@@ -408,6 +401,7 @@ export default function AboutTab() {
                   {canManage && (form.makers || []).length > 1 && (
                     <button
                       type="button"
+                      disabled={Boolean(uploadingField) || saving}
                       onClick={() => {
                         const updated = form.makers.filter((_, i) => i !== idx)
                         setForm({ ...form, makers: updated })
@@ -499,14 +493,16 @@ export default function AboutTab() {
                         <input
                           type="file"
                           accept="image/jpeg,image/png,image/webp"
+                          disabled={Boolean(uploadingField) || saving}
                           className="sr-only"
                           onChange={(e) => {
                             if (e.target.files?.[0]) {
                               setUploadingField(`maker-${idx}`)
                               handleImageUpload(e.target.files[0], (url) => {
-                                const next = [...form.makers]
-                                next[idx] = { ...next[idx], image: url }
-                                setForm({ ...form, makers: next })
+                                setForm((current) => ({
+                                  ...current,
+                                  makers: current.makers.map((person, index) => index === idx ? { ...person, image: url } : person),
+                                }))
                               })
                               e.target.value = ''
                             }
@@ -714,12 +710,13 @@ export default function AboutTab() {
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
+                        disabled={Boolean(uploadingField) || saving}
                         className="sr-only"
                         onChange={(e) => {
                           if (e.target.files?.[0]) {
                             setUploadingField('crafting')
                             handleImageUpload(e.target.files[0], (url) => {
-                              setForm({ ...form, crafting: { ...form.crafting, image: url } })
+                              setForm((current) => ({ ...current, crafting: { ...current.crafting, image: url } }))
                             })
                             e.target.value = ''
                           }
@@ -738,11 +735,11 @@ export default function AboutTab() {
           <div className="sticky bottom-4 z-20 flex justify-end">
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || Boolean(uploadingField)}
               className="inline-flex items-center gap-2 rounded-lg bg-plum px-8 py-3 text-sm font-semibold tracking-normal text-on-primary shadow-sm transition hover:bg-overlay-ink disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
-              <span>{saving ? 'Saving changes...' : 'Save About Page'}</span>
+              <span>{saving ? 'Saving changes...' : uploadingField ? 'Wait for upload to finish...' : 'Save About Page'}</span>
             </button>
           </div>
         )}

@@ -327,7 +327,7 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, p *models.Product
 			"unavailablePinCodes" = $21, "allowedPaymentMethods" = $22, images = $24, "updatedAt" = NOW()
 		WHERE id = $23;
 	`
-	_, err := r.db.Pool.Exec(ctx, query,
+	result, err := r.db.Pool.Exec(ctx, query,
 		p.Name, p.CategoryID, p.Price, p.DiscountPercent,
 		p.GSTPercent, p.CODFee, p.OtherCharge, p.Featured,
 		p.Short, p.Description, p.Materials, p.Care,
@@ -335,7 +335,13 @@ func (r *ProductRepository) UpdateProduct(ctx context.Context, p *models.Product
 		p.Stock, p.Published, p.AvailableForSale, p.UnavailableStates,
 		p.UnavailablePinCodes, p.AllowedPaymentMethods, p.ID, p.Images,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if result.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
 }
 
 // DeleteProduct marks a product as soft-deleted

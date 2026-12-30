@@ -3,8 +3,10 @@ package repository
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"craftopia-backend/internal/database"
+	"github.com/jackc/pgx/v5"
 )
 
 type SettingRepository struct {
@@ -32,12 +34,15 @@ func (r *SettingRepository) GetSettings(ctx context.Context) (*StoreSettingsData
 	err := r.db.Pool.QueryRow(ctx, query).Scan(
 		&s.MerchantVPA, &s.MerchantName, &s.WhatsAppNumber, &s.AboutContent, &s.SiteContent,
 	)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		// Return sensible defaults if record not initialized
 		defaultName := "Jamae's Craftopia"
 		return &StoreSettingsData{
 			MerchantName: defaultName,
 		}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	return &s, nil
 }
