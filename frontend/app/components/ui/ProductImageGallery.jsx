@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { getOptimizedImageUrl } from '@/lib/images'
 import ProductImage from './ProductImage'
@@ -244,9 +245,9 @@ export default function ProductImageGallery({ product, loading = false }) {
       </div>
 
       {/* Fullscreen Photo Viewer */}
-      {viewerOpen && (
+      {viewerOpen && createPortal(
         <div
-          className="fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-black/95 text-white"
+          className="fixed inset-0 z-[70] flex h-[100dvh] flex-col bg-black text-white"
           role="dialog"
           aria-modal="true"
           aria-label={`${name} photo viewer`}
@@ -347,7 +348,7 @@ export default function ProductImageGallery({ product, loading = false }) {
               ))}
             </div>
           )}
-        </div>
+        </div>, document.body
       )}
     </>
   )
