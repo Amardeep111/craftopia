@@ -12,6 +12,7 @@ import (
 	"craftopia-backend/internal/models"
 	"craftopia-backend/internal/repository"
 	"craftopia-backend/internal/utils"
+	"github.com/jackc/pgx/v5"
 )
 
 type AdminHandler struct {
@@ -205,6 +206,10 @@ func (h *AdminHandler) UpdateProduct(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.productRepo.UpdateProduct(r.Context(), &p); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			utils.Error(w, http.StatusNotFound, "Product not found")
+			return
+		}
 		utils.Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}

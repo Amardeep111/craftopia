@@ -65,7 +65,11 @@ export async function uploadProductImage(file, productId) {
     throw new Error(body.error || 'Failed to upload image')
   }
 
-  return body.data || body
+  const result = body.data || body
+  if (typeof result.url !== 'string' || !result.url.trim()) {
+    throw new Error('Upload completed without an image URL. Please try again.')
+  }
+  return result
 }
 
 /**

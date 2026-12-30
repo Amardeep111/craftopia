@@ -113,6 +113,7 @@ function CategoryEditor({ initial, onCancel, onSaved, onDelete }) {
 
   async function submit(event) {
     event.preventDefault()
+    if (uploading) return
     setError('')
     setNotice('')
     setSaving(true)
